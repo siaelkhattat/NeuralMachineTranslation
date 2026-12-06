@@ -9,4 +9,6 @@ report_bot/.state/
 report_bot/.venv/
 .env
 .env.*
+/.venv/
+/.vercel/
 /report_bot_checkpoint/

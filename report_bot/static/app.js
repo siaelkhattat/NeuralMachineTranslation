@@ -1,5 +1,6 @@
 const get = (id) => document.getElementById(id);
 const draftKey = "darija-reports-draft";
+const browserDraftKey = "darija-reports-browser-draft";
 let settings;
 let current;
 let busy = false;
@@ -50,7 +51,11 @@ function mailLink(draft) {
 
 function showDraft(draft) {
   current = draft;
-  localStorage.setItem(draftKey, draft.id);
+  if (settings.browser_drafts) {
+    sessionStorage.setItem(browserDraftKey, JSON.stringify(draft));
+  } else {
+    localStorage.setItem(draftKey, draft.id);
+  }
   get("compose").hidden = true;
   get("conversation").hidden = false;
   get("original").textContent = draft.original;
@@ -120,7 +125,15 @@ async function review(action) {
   updateButtons();
   feedback(action === "approve" ? "Confirming draft…" : "Discarding draft…");
   try {
-    showDraft(await request(`/api/drafts/${current.id}/review`, { action, draft: get("draft").value }));
+    const text = get("draft").value;
+    if (settings.browser_drafts) {
+      if (action === "approve" && !text.trim()) throw new Error("Enter an English draft before confirming.");
+      showDraft(action === "approve" ?
+        { ...current, draft: text, status: "ready_to_open" } :
+        { ...current, status: "discarded" });
+    } else {
+      showDraft(await request(`/api/drafts/${current.id}/review`, { action, draft: text }));
+    }
     feedback();
     get(action === "approve" ? "open-mail" : "new-update").focus();
   } catch (error) {
@@ -138,7 +151,8 @@ get("review-form").addEventListener("submit", (event) => {
 get("discard").addEventListener("click", () => review("discard"));
 get("new-update").addEventListener("click", () => {
   current = null;
-  localStorage.removeItem(draftKey);
+  if (settings.browser_drafts) sessionStorage.removeItem(browserDraftKey);
+  else localStorage.removeItem(draftKey);
   get("source").value = "";
   get("source").dispatchEvent(new Event("input"));
   get("conversation").hidden = true;
@@ -151,9 +165,19 @@ get("new-update").addEventListener("click", () => {
 (async function start() {
   try {
     settings = await request("/api/settings");
-    if (!settings.model_ready) feedback("Configure the local Marian checkpoint to translate.", true);
-    const id = localStorage.getItem(draftKey);
-    if (id) {
+    if (!settings.model_ready) feedback(settings.model_setup, true);
+    if (settings.browser_drafts) {
+      const saved = sessionStorage.getItem(browserDraftKey);
+      if (saved) {
+        try {
+          showDraft(JSON.parse(saved));
+        } catch {
+          sessionStorage.removeItem(browserDraftKey);
+        }
+      }
+    } else {
+      const id = localStorage.getItem(draftKey);
+      if (!id) return;
       try {
         showDraft(await request(`/api/drafts/${id}`));
       } catch {

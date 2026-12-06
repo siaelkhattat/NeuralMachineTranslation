@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "fastapi",
+  "functions": {
+    "app.py": {
+      "maxDuration": 300,
+      "includeFiles": "report_bot/static/**",
+      "excludeFiles": "{data_samples/**,notebooks/**,reports/**,src/**,report_bot_checkpoint/**,checkpoints/**,report_bot/.state/**,report_bot/.venv/**}"
+    }
+  }
+}

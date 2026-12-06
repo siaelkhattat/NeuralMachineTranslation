@@ -1,8 +1,10 @@
 from dataclasses import dataclass
 from datetime import datetime
+import logging
 import os
 from pathlib import Path
 import re
+from tempfile import gettempdir
 from threading import Lock
 from zoneinfo import ZoneInfo
 
@@ -11,6 +13,10 @@ from email_validator import EmailNotValidError, validate_email
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLE = "saliit l-inventaire dyal stock lyoum. livraison ghadi t2kher sa3a."
 EXAMPLE_ENGLISH = "I finished the stock inventory today. The delivery will be delayed by an hour."
+MARIAN_FILES = ("config.json", "vocab.json", "source.spm", "target.spm")
+HUB_EXPORT_FILES = (*MARIAN_FILES, "model.safetensors", "generation_config.json",
+                    "tokenizer_config.json", "special_tokens_map.json")
+log = logging.getLogger(__name__)
 
 
 def mailbox(value: str) -> str:
@@ -31,6 +37,8 @@ class Settings:
     signature_name: str = ""
     report_timezone: str = "Africa/Casablanca"
     access_password: str = ""
+    model_repo: str = ""
+    hf_token: str = ""
 
     @classmethod
     def from_env(cls):
@@ -47,6 +55,8 @@ class Settings:
             signature_name=os.getenv("REPORT_SIGNATURE_NAME", "").strip(),
             report_timezone=os.getenv("REPORT_TIMEZONE", "Africa/Casablanca"),
             access_password=access_password,
+            model_repo=os.getenv("REPORT_MODEL_REPO", "").strip(),
+            hf_token=os.getenv("HF_TOKEN", "").strip(),
         )
 
 
@@ -83,13 +93,46 @@ class Translator:
     @property
     def ready(self) -> bool:
         settings = self.settings
-        files = ("config.json", "vocab.json", "source.spm", "target.spm")
+        if settings.demo:
+            return True
+        if settings.model_repo:
+            return bool(settings.hf_token)
         model_weights = ("model.safetensors", "model.safetensors.index.json", "pytorch_model.bin", "pytorch_model.bin.index.json")
-        return settings.demo or (
-            all((settings.model_dir / name).is_file() for name in files)
+        return (
+            all((settings.model_dir / name).is_file() for name in MARIAN_FILES)
             and any((settings.model_dir / name).is_file() for name in model_weights)
             and (settings.weights is None or settings.weights.is_file())
         )
+
+    @property
+    def setup_message(self) -> str:
+        if self.settings.model_repo:
+            return "Set HF_TOKEN to read the private Hugging Face model."
+        return "Configure REPORT_MODEL_DIR or set REPORT_MODEL_REPO and HF_TOKEN for the private model."
+
+    def checkpoint_dir(self) -> Path:
+        settings = self.settings
+        if not settings.model_repo:
+            return settings.model_dir
+
+        from huggingface_hub import snapshot_download
+        from requests import RequestException
+
+        try:
+            path = Path(snapshot_download(
+                settings.model_repo,
+                token=settings.hf_token,
+                cache_dir=Path(gettempdir()) / "darija-hub",
+                allow_patterns=HUB_EXPORT_FILES,
+                max_workers=2,
+            ))
+        except (OSError, ValueError, RequestException) as error:
+            log.warning("Private model download failed (%s).", type(error).__name__)
+            raise ModelUnavailable("Check the private model repository and its read token, then retry.") from error
+
+        if not all((path / name).is_file() for name in (*MARIAN_FILES, "model.safetensors")):
+            raise ModelUnavailable("Upload the complete Marian export to the root of the private model repository.")
+        return path
 
     def translate(self, text: str) -> str:
         if self.settings.demo:
@@ -98,7 +141,7 @@ class Translator:
             return EXAMPLE_ENGLISH
 
         if not self.ready:
-            raise ModelUnavailable("Configure the local Marian checkpoint to translate.")
+            raise ModelUnavailable(self.setup_message)
         import torch
         from transformers import AutoTokenizer, MarianMTModel
 
@@ -108,9 +151,10 @@ class Translator:
         sentences = [sentence for paragraph in paragraphs for sentence in paragraph]
         with self._lock, torch.inference_mode():
             if self._model is None:
-                tokenizer = AutoTokenizer.from_pretrained(self.settings.model_dir, local_files_only=True)
-                model = MarianMTModel.from_pretrained(self.settings.model_dir, local_files_only=True)
-                if self.settings.weights is not None:
+                model_dir = self.checkpoint_dir()
+                tokenizer = AutoTokenizer.from_pretrained(model_dir, local_files_only=True)
+                model = MarianMTModel.from_pretrained(model_dir, local_files_only=True)
+                if self.settings.weights is not None and not self.settings.model_repo:
                     weights = torch.load(self.settings.weights, map_location="cpu", weights_only=True)
                     model.load_state_dict(weights)
                 self._tokenizer, self._model = tokenizer, model.float().eval()
