@@ -6,4 +6,7 @@ checkpoints/
 __pycache__/
 
 report_bot/.state/
+report_bot/.venv/
+.env
+.env.*
 /report_bot_checkpoint/

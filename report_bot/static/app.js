@@ -49,6 +49,10 @@ function showDraft(draft) {
   get("original").textContent = draft.original;
   get("draft").value = draft.draft;
   get("draft-recipient").textContent = draft.recipient;
+  get("draft-reply-to").textContent = draft.reply_to || "";
+  get("draft-reply-row").hidden = !draft.reply_to;
+  get("recipient").value = draft.recipient;
+  get("reply-to").value = draft.reply_to || "";
   get("draft-subject").textContent = draft.subject || "Work update";
   const reviewing = draft.status === "awaiting_review";
   const approved = draft.status === "approved";
@@ -96,7 +100,11 @@ get("translate-form").addEventListener("submit", async (event) => {
   updateButtons();
   feedback("Translating your update…");
   try {
-    showDraft(await request("/api/drafts", { text: get("source").value }));
+    showDraft(await request("/api/drafts", {
+      text: get("source").value,
+      reply_to: get("reply-to").value,
+      recipient: get("recipient").value,
+    }));
     feedback();
     get("draft").focus();
   } catch (error) {
@@ -145,8 +153,6 @@ get("new-update").addEventListener("click", () => {
   try {
     settings = await request("/api/settings");
     get("mode").textContent = settings.transport === "preview" ? "Preview mode" : "Email delivery";
-    get("recipient").textContent = settings.recipient;
-    get("model-label").textContent = settings.model_label;
     get("confirm-step").textContent = settings.transport === "preview" ? "Save an email preview" : "Send the approved email";
     if (!settings.model_ready) feedback("Configure the local Marian checkpoint to translate.", true);
     const id = localStorage.getItem(draftKey);

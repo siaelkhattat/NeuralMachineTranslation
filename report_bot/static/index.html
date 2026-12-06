@@ -39,6 +39,19 @@
             <label class="visually-hidden" for="source">Work update in Arabizi</label>
             <textarea id="source" name="source" maxlength="1500" rows="6" required
                       placeholder="kteb chno drti lyoum…"></textarea>
+            <div class="email-fields">
+              <div>
+                <label for="reply-to">Your email address</label>
+                <input id="reply-to" name="reply_to" type="email" maxlength="254" autocomplete="email"
+                       placeholder="you@example.com" aria-describedby="reply-hint" required>
+                <small id="reply-hint">Replies will go to this address.</small>
+              </div>
+              <div>
+                <label for="recipient">Recipient email address</label>
+                <input id="recipient" name="recipient" type="email" maxlength="254"
+                       placeholder="colleague@example.com" required>
+              </div>
+            </div>
             <div class="form-foot">
               <span id="source-count" class="character-count">0 / 1500</span>
               <button class="primary" id="translate-button" type="submit" disabled>
@@ -60,6 +73,7 @@
             </div>
           </div>
           <div class="email-meta"><span>To</span> <strong id="draft-recipient"></strong></div>
+          <div id="draft-reply-row" class="email-meta"><span>Reply to</span> <strong id="draft-reply-to"></strong></div>
           <div class="email-meta"><span>Subject</span> <strong id="draft-subject"></strong></div>
           <form id="review-form">
             <label class="visually-hidden" for="draft">English email draft</label>
@@ -97,10 +111,6 @@
             <div><strong>Confirm</strong><span id="confirm-step">Approve email delivery</span></div>
           </li>
         </ol>
-        <dl class="workspace-details">
-          <dt>Recipient</dt><dd id="recipient">Loading…</dd>
-          <dt>Translation model</dt><dd id="model-label">Loading…</dd>
-        </dl>
       </aside>
     </div>
   </main>

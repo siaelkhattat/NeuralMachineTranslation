@@ -17,7 +17,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; color: var(--ink); background: var(--bg); }
-button, textarea { font: inherit; }
+button, textarea, input { font: inherit; }
 a { color: var(--accent); }
 button:not(:disabled), a { cursor: pointer; }
 button:disabled { opacity: .54; }
@@ -93,7 +93,7 @@ h1 { font-size: clamp(2rem, 4vw, 3rem); line-height: 1.08; letter-spacing: -.055
 }
 .text-button:hover:not(:disabled) { background: var(--accent-soft); }
 .text-button.quiet { color: var(--muted); }
-textarea {
+textarea, input[type="email"] {
   width: 100%;
   display: block;
   color: var(--ink);
@@ -102,12 +102,18 @@ textarea {
   padding: 15px 16px;
   line-height: 1.55;
   border-radius: 12px;
+}
+textarea {
   resize: vertical;
   min-height: 122px;
 }
-textarea::placeholder { color: var(--muted); }
-textarea:focus { border-color: var(--accent); }
+textarea::placeholder, input::placeholder { color: var(--muted); }
+textarea:focus, input:focus { border-color: var(--accent); }
 textarea[readonly] { background: #f3f5fa; }
+.email-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 17px; }
+.email-fields label { display: block; margin-bottom: 5px; font-size: .86rem; font-weight: 650; }
+.email-fields input { padding: 9px 11px; }
+.email-fields small { display: block; margin-top: 5px; color: var(--muted); font-size: .78rem; }
 .form-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 16px; }
 .character-count { color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; }
 .primary {
@@ -125,7 +131,7 @@ textarea[readonly] { background: #f3f5fa; }
 .primary:hover:not(:disabled) { background: var(--accent-hover); }
 .context-panel { padding: 22px; }
 .context-panel h2 { font-size: 1rem; }
-.steps { list-style: none; margin: 19px 0 20px; padding: 0; }
+.steps { list-style: none; margin: 19px 0 0; padding: 0; }
 .steps li { display: grid; grid-template-columns: 17px minmax(0, 1fr); gap: 11px; padding: 0 1px 17px; position: relative; }
 .steps li:not(:last-child)::after {
   content: "";
@@ -151,10 +157,6 @@ textarea[readonly] { background: #f3f5fa; }
 .steps .complete .step-marker { border-color: #247049; background: #247049; }
 .steps strong { display: block; font-size: .88rem; }
 .steps div span { display: block; color: var(--muted); margin-top: 2px; font-size: .79rem; }
-.workspace-details { margin: 0; padding-top: 17px; border-top: 1px solid var(--line); }
-.workspace-details dt { color: var(--muted); font-size: .78rem; }
-.workspace-details dd { margin: 2px 0 12px; font-size: .87rem; font-weight: 650; overflow-wrap: anywhere; }
-.workspace-details dd:last-child { margin-bottom: 0; }
 .original-card { background: var(--accent-soft); border-radius: 12px; padding: 13px 15px; margin-left: 12%; }
 .message-label { font-size: .77rem; font-weight: 700; color: var(--accent); }
 .original-card p { margin-top: 4px; font-size: .91rem; overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -178,4 +180,7 @@ textarea[readonly] { background: #f3f5fa; }
   .main-panel { padding: 17px; }
   .context-panel { padding: 17px; }
   .original-card { margin-left: 0; }
+}
+@media (max-width: 460px) {
+  .email-fields { grid-template-columns: 1fr; }
 }

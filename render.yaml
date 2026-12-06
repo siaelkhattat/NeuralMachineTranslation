@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: darija-reports
+    runtime: python
+    plan: 1c-2g
+    numInstances: 1
+    buildCommand: >-
+      python -m pip install torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu &&
+      python -m pip install -r report_bot/requirements.txt
+    startCommand: python -m uvicorn report_bot.app:app --host 0.0.0.0 --port "$PORT" --workers 1
+    healthCheckPath: /health
+    disk:
+      name: darija-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.11"
+      - key: REPORT_STATE_DIR
+        value: /var/data/state
+      - key: REPORT_MODEL_DIR
+        value: /var/data/model
+      - key: REPORT_TRANSPORT
+        sync: false
+      - key: REPORT_ACCESS_PASSWORD
+        generateValue: true
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: MKL_NUM_THREADS
+        value: "1"

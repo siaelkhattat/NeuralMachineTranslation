@@ -1,19 +1,21 @@
+from base64 import b64encode
 from contextlib import asynccontextmanager
 from pathlib import Path
+from secrets import compare_digest
 import sqlite3
 from threading import Lock
 from typing import Literal, TypedDict
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 from pydantic import BaseModel, Field, field_validator
 
-from .services import Delivery, EXAMPLE, ModelUnavailable, Settings, TranslationError, Translator, daily_email
+from .services import Delivery, EXAMPLE, ModelUnavailable, Settings, TranslationError, Translator, daily_email, mailbox
 
 STATIC = Path(__file__).with_name("static")
 
@@ -24,6 +26,7 @@ class Report(TypedDict, total=False):
     draft: str
     subject: str
     recipient: str
+    reply_to: str
     transport: str
     status: str
     receipt: dict
@@ -31,6 +34,13 @@ class Report(TypedDict, total=False):
 
 class DraftInput(BaseModel):
     text: str = Field(max_length=1500)
+    reply_to: str = Field(max_length=254)
+    recipient: str = Field(max_length=254)
+
+    @field_validator("reply_to", "recipient")
+    @classmethod
+    def validate_mailbox(cls, value: str) -> str:
+        return mailbox(value)
 
     @field_validator("text")
     @classmethod
@@ -47,7 +57,9 @@ class ReviewInput(BaseModel):
 
 def workflow(translator: Translator, delivery: Delivery, saver: SqliteSaver):
     def translate(state: Report):
-        subject, draft = daily_email(translator.translate(state["original"]), translator.settings)
+        subject, draft = daily_email(
+            translator.translate(state["original"]), translator.settings, reply_to=state.get("reply_to", ""),
+        )
         return {"draft": draft, "subject": subject, "status": "awaiting_review"}
 
     def review(state: Report):
@@ -59,7 +71,7 @@ def workflow(translator: Translator, delivery: Delivery, saver: SqliteSaver):
     def deliver(state: Report):
         receipt = delivery.deliver(
             state["id"], state["recipient"], state["draft"], state["transport"],
-            subject=state.get("subject", "Work update"),
+            subject=state.get("subject", "Work update"), reply_to=state.get("reply_to", ""),
         )
         return {"status": receipt["status"], "receipt": receipt}
 
@@ -93,12 +105,41 @@ def create_app(settings: Settings | None = None):
             app.state.delivery = delivery
             app.state.graph = workflow(translator, delivery, SqliteSaver(connection))
             app.state.approval_lock = Lock()
+            app.state.access_token = (
+                b64encode(f"reports:{config.access_password}".encode()) if config.access_password else b""
+            )
             yield
         finally:
             connection.close()
 
     app = FastAPI(title="Darija Reports", lifespan=lifespan)
+
+    @app.middleware("http")
+    async def private_access(request: Request, call_next):
+        if request.url.path == "/health" and request.method == "GET":
+            return await call_next(request)
+
+        token = request.app.state.access_token
+        scheme, _, credentials = request.headers.get("authorization", "").partition(" ")
+        if token and not (scheme.lower() == "basic" and compare_digest(credentials.encode(), token)):
+            return JSONResponse(
+                {"detail": "Sign in to Darija Reports."}, status_code=401,
+                headers={"WWW-Authenticate": 'Basic realm="Darija Reports"', "Cache-Control": "no-store"},
+            )
+        if request.method == "POST" and request.url.path.startswith("/api/"):
+            content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+            if content_type != "application/json":
+                return JSONResponse({"detail": "Use application/json."}, status_code=415)
+
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+    @app.get("/health", include_in_schema=False)
+    def health():
+        return {"status": "ok"}
 
     @app.get("/", include_in_schema=False)
     def home():
@@ -108,8 +149,7 @@ def create_app(settings: Settings | None = None):
     def ui_settings(request: Request):
         settings = request.app.state.settings
         return {
-            "recipient": settings.recipient, "transport": settings.transport,
-            "model_label": "Demo translation" if settings.demo else settings.model_label,
+            "transport": settings.transport,
             "demo": settings.demo, "model_ready": request.app.state.translator.ready, "example": EXAMPLE,
         }
 
@@ -126,8 +166,8 @@ def create_app(settings: Settings | None = None):
         draft_id = uuid4()
         try:
             request.app.state.graph.invoke(
-                {"id": str(draft_id), "original": payload.text,
-                 "recipient": config.recipient, "transport": config.transport},
+                {"id": str(draft_id), "original": payload.text, "reply_to": payload.reply_to,
+                 "recipient": payload.recipient, "transport": config.transport},
                 config=config_for(draft_id),
             )
         except TranslationError as error:

@@ -16,6 +16,8 @@ import ssl
 from threading import Lock
 from zoneinfo import ZoneInfo
 
+from email_validator import EmailNotValidError, validate_email
+
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLE = "saliit l-inventaire dyal stock lyoum. livraison ghadi t2kher sa3a."
 EXAMPLE_ENGLISH = "I finished the stock inventory today. The delivery will be delayed by an hour."
@@ -23,10 +25,11 @@ log = logging.getLogger(__name__)
 
 
 def mailbox(value: str) -> str:
-    address = Address(addr_spec=value)
-    if not address.username or not address.domain:
-        raise ValueError("Configure a complete email address.")
-    return address.addr_spec
+    try:
+        address = validate_email(value.strip(), check_deliverability=False, allow_smtputf8=False, test_environment=True)
+    except EmailNotValidError as error:
+        raise ValueError("Enter a single valid email address.") from error
+    return address.ascii_email
 
 
 @dataclass(frozen=True)
@@ -34,9 +37,7 @@ class Settings:
     state_dir: Path
     model_dir: Path
     weights: Path | None
-    model_label: str
     demo: bool
-    recipient: str
     sender: str
     transport: str
     smtp_host: str = ""
@@ -45,8 +46,9 @@ class Settings:
     smtp_username: str = ""
     smtp_password: str = ""
     recipient_name: str = "Team"
-    signature_name: str = "Assia El Khattat"
+    signature_name: str = ""
     report_timezone: str = "Africa/Casablanca"
+    access_password: str = ""
 
     @classmethod
     def from_env(cls):
@@ -54,19 +56,20 @@ class Settings:
         smtp_security = os.getenv("SMTP_SECURITY", "starttls")
         if transport not in {"preview", "smtp"} or smtp_security not in {"starttls", "ssl"}:
             raise ValueError("Choose preview or smtp delivery, with starttls or ssl for SMTP.")
-        recipient, sender = os.getenv("REPORT_RECIPIENT"), os.getenv("REPORT_SENDER")
+        sender = os.getenv("REPORT_SENDER")
         host = os.getenv("SMTP_HOST", "")
         username, password = os.getenv("SMTP_USERNAME", ""), os.getenv("SMTP_PASSWORD", "")
-        if transport == "smtp" and not (recipient and sender and host and bool(username) == bool(password)):
-            raise ValueError("SMTP requires REPORT_RECIPIENT, REPORT_SENDER, SMTP_HOST and paired credentials if used.")
+        if transport == "smtp" and not (sender and host and bool(username) == bool(password)):
+            raise ValueError("SMTP requires REPORT_SENDER, SMTP_HOST and paired credentials if used.")
+        access_password = os.getenv("REPORT_ACCESS_PASSWORD", "")
+        if os.getenv("RENDER") == "true" and not access_password.strip():
+            raise ValueError("Set REPORT_ACCESS_PASSWORD for private access on Render.")
         weights = os.getenv("REPORT_MODEL_WEIGHTS")
         return cls(
             state_dir=Path(os.getenv("REPORT_STATE_DIR", ROOT / "report_bot/.state")).expanduser(),
             model_dir=Path(os.getenv("REPORT_MODEL_DIR", ROOT / "checkpoints/report_bot")).expanduser(),
             weights=Path(weights).expanduser() if weights else None,
-            model_label=os.getenv("REPORT_MODEL_LABEL", "Marian · provisional B1"),
             demo=os.getenv("REPORT_DEMO") == "1",
-            recipient=mailbox(recipient or "manager@example.test"),
             sender=mailbox(sender or "reports@example.test"),
             transport=transport,
             smtp_host=host,
@@ -75,12 +78,13 @@ class Settings:
             smtp_username=username,
             smtp_password=password,
             recipient_name=os.getenv("REPORT_RECIPIENT_NAME", "").strip() or "Team",
-            signature_name=os.getenv("REPORT_SIGNATURE_NAME", "").strip() or "Assia El Khattat",
+            signature_name=os.getenv("REPORT_SIGNATURE_NAME", "").strip(),
             report_timezone=os.getenv("REPORT_TIMEZONE", "Africa/Casablanca"),
+            access_password=access_password,
         )
 
 
-def daily_email(english: str, settings: Settings, *, now: datetime | None = None) -> tuple[str, str]:
+def daily_email(english: str, settings: Settings, *, reply_to: str = "", now: datetime | None = None) -> tuple[str, str]:
     zone = ZoneInfo(settings.report_timezone)
     report_date = (now.astimezone(zone) if now is not None else datetime.now(zone)).date()
     display_date = f"{report_date.day} {report_date:%B %Y}"
@@ -89,7 +93,7 @@ def daily_email(english: str, settings: Settings, *, now: datetime | None = None
         f"Dear {settings.recipient_name},\n\n"
         f"Please find below my work update for {display_date}.\n\n"
         f"{english.strip()}\n\n"
-        f"Kind regards,\n{settings.signature_name}"
+        f"Kind regards,\n{settings.signature_name or reply_to or 'Darija Reports'}"
     )
     return subject, body
 
@@ -112,8 +116,11 @@ class Translator:
     @property
     def ready(self) -> bool:
         settings = self.settings
+        files = ("config.json", "vocab.json", "source.spm", "target.spm")
+        model_weights = ("model.safetensors", "model.safetensors.index.json", "pytorch_model.bin", "pytorch_model.bin.index.json")
         return settings.demo or (
-            (settings.model_dir / "config.json").is_file()
+            all((settings.model_dir / name).is_file() for name in files)
+            and any((settings.model_dir / name).is_file() for name in model_weights)
             and (settings.weights is None or settings.weights.is_file())
         )
 
@@ -140,11 +147,15 @@ class Translator:
                     weights = torch.load(self.settings.weights, map_location="cpu", weights_only=True)
                     model.load_state_dict(weights)
                 self._tokenizer, self._model = tokenizer, model.float().eval()
-            encoded = self._tokenizer(sentences, padding=True, return_tensors="pt")
-            if encoded.input_ids.shape[1] > 64:
+            inputs = self._tokenizer(sentences)
+            if any(len(ids) > 64 for ids in inputs.input_ids):
                 raise TranslationError("Split long sentences into shorter updates and try again.")
-            outputs = self._model.generate(**encoded, num_beams=4, max_new_tokens=64)
-            translated = [value.strip() for value in self._tokenizer.batch_decode(outputs, skip_special_tokens=True)]
+            translated = []
+            for start in range(0, len(sentences), 8):
+                batch = {name: values[start:start + 8] for name, values in inputs.items()}
+                encoded = self._tokenizer.pad(batch, padding=True, return_tensors="pt")
+                outputs = self._model.generate(**encoded, num_beams=4, max_new_tokens=64)
+                translated.extend(value.strip() for value in self._tokenizer.batch_decode(outputs, skip_special_tokens=True))
         if any(not sentence for sentence in translated):
             raise TranslationError("Marian returned an empty sentence. Try rephrasing the update.")
         parts = iter(translated)
@@ -165,9 +176,9 @@ class Delivery:
     def preview_path(self, draft_id: str) -> Path:
         return self.outbox / f"{draft_id}.eml"
 
-    def deliver(self, draft_id: str, recipient: str, body: str, transport: str, subject: str) -> dict:
+    def deliver(self, draft_id: str, recipient: str, body: str, transport: str, subject: str, *, reply_to: str = "") -> dict:
         settings = self.settings
-        if recipient != settings.recipient or transport != settings.transport:
+        if transport != settings.transport:
             return {"status": "delivery_failed", "detail": "Delivery settings changed. Create a new draft."}
 
         now = datetime.now(timezone.utc)
@@ -188,6 +199,8 @@ class Delivery:
         message = EmailMessage(policy=policy.SMTP)
         message["From"] = settings.sender
         message["To"] = recipient
+        if reply_to:
+            message["Reply-To"] = reply_to
         message["Subject"] = subject
         message["Date"] = format_datetime(now)
         message["Message-ID"] = f"<{draft_id}@{Address(addr_spec=settings.sender).domain}>"
