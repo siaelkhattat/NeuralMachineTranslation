@@ -20,3 +20,7 @@ Method B gets extra fine-tuning steps, so A2 gives Method A the same extra steps
 
 
 
+
+## Darija Reports demo
+
+The reporting bot turns an Arabizi work update into an editable English email draft. See the [local setup and checkpoint export](report_bot/README.md).

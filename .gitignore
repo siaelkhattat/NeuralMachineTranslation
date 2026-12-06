@@ -4,3 +4,6 @@ data/
 checkpoints/
 .ipynb_checkpoints/
 __pycache__/
+
+report_bot/.state/
+/report_bot_checkpoint/

@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f6fb">
+  <title>Darija Reports</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-content">
+      <a class="brand" href="/" aria-label="Darija Reports home">
+        <span class="brand-icon" aria-hidden="true">D<span>r</span></span>
+        <span>Darija Reports</span>
+      </a>
+      <span class="environment"><span class="environment-dot" aria-hidden="true"></span><span id="mode">Connecting</span></span>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <div class="page-heading">
+      <h1>Send a work update</h1>
+      <p>Write in Arabizi. Review the English email before sending it.</p>
+    </div>
+
+    <div class="layout">
+      <section class="panel main-panel" aria-label="Report conversation">
+        <section id="compose">
+          <div class="section-heading">
+            <div>
+              <h2>Your update</h2>
+              <p>Darija in Latin script</p>
+            </div>
+            <button id="use-example" class="text-button" type="button" disabled>Use example</button>
+          </div>
+          <form id="translate-form">
+            <label class="visually-hidden" for="source">Work update in Arabizi</label>
+            <textarea id="source" name="source" maxlength="1500" rows="6" required
+                      placeholder="kteb chno drti lyoum…"></textarea>
+            <div class="form-foot">
+              <span id="source-count" class="character-count">0 / 1500</span>
+              <button class="primary" id="translate-button" type="submit" disabled>
+                Translate update <span aria-hidden="true">→</span>
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <section id="conversation" hidden>
+          <div class="original-card">
+            <span class="message-label">Your Arabizi update</span>
+            <p id="original"></p>
+          </div>
+          <div class="section-heading draft-heading">
+            <div>
+              <h2>English email draft</h2>
+              <p id="draft-subtitle">Edit the translation before confirming.</p>
+            </div>
+          </div>
+          <div class="email-meta"><span>To</span> <strong id="draft-recipient"></strong></div>
+          <div class="email-meta"><span>Subject</span> <strong id="draft-subject"></strong></div>
+          <form id="review-form">
+            <label class="visually-hidden" for="draft">English email draft</label>
+            <textarea id="draft" name="draft" maxlength="3000" rows="10" required></textarea>
+            <div id="review-actions" class="form-foot">
+              <button id="discard" class="text-button quiet" type="button">Discard</button>
+              <button id="approve" class="primary" type="submit">Confirm &amp; send <span aria-hidden="true">→</span></button>
+            </div>
+          </form>
+          <div id="receipt" class="receipt" hidden>
+            <strong id="receipt-title"></strong>
+            <p id="receipt-detail"></p>
+            <div class="receipt-actions">
+              <button id="new-update" type="button" class="text-button">New update</button>
+              <a id="download" href="#" hidden>Download email preview</a>
+            </div>
+          </div>
+        </section>
+        <p id="feedback" class="feedback" role="status" aria-live="polite" hidden></p>
+      </section>
+
+      <aside class="panel context-panel" aria-label="Report workflow">
+        <h2>Workflow</h2>
+        <ol class="steps">
+          <li data-step="0" aria-current="step">
+            <span class="step-marker" aria-hidden="true"></span>
+            <div><strong>Write</strong><span>Add your Arabizi update</span></div>
+          </li>
+          <li data-step="1">
+            <span class="step-marker" aria-hidden="true"></span>
+            <div><strong>Review</strong><span>Check the English draft</span></div>
+          </li>
+          <li data-step="2">
+            <span class="step-marker" aria-hidden="true"></span>
+            <div><strong>Confirm</strong><span id="confirm-step">Approve email delivery</span></div>
+          </li>
+        </ol>
+        <dl class="workspace-details">
+          <dt>Recipient</dt><dd id="recipient">Loading…</dd>
+          <dt>Translation model</dt><dd id="model-label">Loading…</dd>
+        </dl>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>
