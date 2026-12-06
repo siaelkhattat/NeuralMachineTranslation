@@ -41,6 +41,13 @@ function setStep(index, finished = false) {
   });
 }
 
+function mailLink(draft) {
+  const recipient = encodeURIComponent(draft.recipient).replace(/%40/g, "@");
+  const subject = encodeURIComponent(draft.subject || "Work update");
+  const body = encodeURIComponent(draft.draft.replace(/\r\n|\r|\n/g, "\r\n"));
+  return `mailto:${recipient}?subject=${subject}&body=${body}`;
+}
+
 function showDraft(draft) {
   current = draft;
   localStorage.setItem(draftKey, draft.id);
@@ -49,35 +56,27 @@ function showDraft(draft) {
   get("original").textContent = draft.original;
   get("draft").value = draft.draft;
   get("draft-recipient").textContent = draft.recipient;
-  get("draft-reply-to").textContent = draft.reply_to || "";
-  get("draft-reply-row").hidden = !draft.reply_to;
   get("recipient").value = draft.recipient;
-  get("reply-to").value = draft.reply_to || "";
+  get("signature-email").value = draft.signature_email || "";
   get("draft-subject").textContent = draft.subject || "Work update";
   const reviewing = draft.status === "awaiting_review";
-  const approved = draft.status === "approved";
-  const completed = ["sent", "saved_preview"].includes(draft.status);
+  const canOpen = ["ready_to_open", "approved", "saved_preview", "delivery_failed"].includes(draft.status);
+  const completed = draft.status === "sent";
   get("draft").readOnly = !reviewing;
-  get("review-actions").hidden = !reviewing && !approved;
-  get("discard").hidden = approved;
-  get("draft-subtitle").textContent = reviewing ? "Edit the translation before confirming." :
-    approved ? "Resume delivery for the approved draft." : "Reviewed report";
-  get("approve").firstChild.textContent = approved ? "Resume delivery " :
-    draft.transport === "preview" ? "Confirm & save preview " : "Confirm & send ";
+  get("review-actions").hidden = !reviewing;
+  get("draft-subtitle").textContent = reviewing ? "Edit the translation before confirming." : "Reviewed report";
 
   const labels = {
-    sent: "Report sent",
-    saved_preview: "Email preview saved",
+    sent: "Previously sent",
     discarded: "Draft discarded",
-    delivery_failed: "Delivery failed",
     delivery_unknown: "Delivery status unverified",
   };
-  get("receipt").hidden = !(draft.status in labels);
-  get("receipt").classList.toggle("warning", draft.status.startsWith("delivery_"));
-  get("receipt-title").textContent = labels[draft.status] || "";
-  get("receipt-detail").textContent = draft.receipt?.detail || "";
-  get("download").hidden = draft.status !== "saved_preview";
-  get("download").href = `/api/drafts/${draft.id}/preview`;
+  get("receipt").hidden = !canOpen && !(draft.status in labels);
+  get("receipt-title").textContent = canOpen ? "Email draft ready" : labels[draft.status] || "";
+  get("receipt-detail").textContent = canOpen ? "Open the draft and send it from your mail app." : "";
+  get("open-mail").hidden = !canOpen;
+  if (canOpen) get("open-mail").href = mailLink(draft);
+  else get("open-mail").removeAttribute("href");
   setStep(reviewing || draft.status === "discarded" ? 1 : 2, completed);
   updateButtons();
 }
@@ -102,7 +101,7 @@ get("translate-form").addEventListener("submit", async (event) => {
   try {
     showDraft(await request("/api/drafts", {
       text: get("source").value,
-      reply_to: get("reply-to").value,
+      signature_email: get("signature-email").value,
       recipient: get("recipient").value,
     }));
     feedback();
@@ -119,11 +118,11 @@ async function review(action) {
   if (busy || !current) return;
   busy = true;
   updateButtons();
-  feedback(action === "approve" ? "Processing the approved report…" : "Discarding draft…");
+  feedback(action === "approve" ? "Confirming draft…" : "Discarding draft…");
   try {
     showDraft(await request(`/api/drafts/${current.id}/review`, { action, draft: get("draft").value }));
     feedback();
-    get("new-update").focus();
+    get(action === "approve" ? "open-mail" : "new-update").focus();
   } catch (error) {
     feedback(error.message, true);
   } finally {
@@ -152,8 +151,6 @@ get("new-update").addEventListener("click", () => {
 (async function start() {
   try {
     settings = await request("/api/settings");
-    get("mode").textContent = settings.transport === "preview" ? "Preview mode" : "Email delivery";
-    get("confirm-step").textContent = settings.transport === "preview" ? "Save an email preview" : "Send the approved email";
     if (!settings.model_ready) feedback("Configure the local Marian checkpoint to translate.", true);
     const id = localStorage.getItem(draftKey);
     if (id) {

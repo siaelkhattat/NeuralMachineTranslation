@@ -15,7 +15,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 from pydantic import BaseModel, Field, field_validator
 
-from .services import Delivery, EXAMPLE, ModelUnavailable, Settings, TranslationError, Translator, daily_email, mailbox
+from .services import EXAMPLE, ModelUnavailable, Settings, TranslationError, Translator, daily_email, mailbox
 
 STATIC = Path(__file__).with_name("static")
 
@@ -26,21 +26,24 @@ class Report(TypedDict, total=False):
     draft: str
     subject: str
     recipient: str
-    reply_to: str
-    transport: str
+    signature_email: str
     status: str
-    receipt: dict
 
 
 class DraftInput(BaseModel):
     text: str = Field(max_length=1500)
-    reply_to: str = Field(max_length=254)
+    signature_email: str = Field(default="", max_length=254)
     recipient: str = Field(max_length=254)
 
-    @field_validator("reply_to", "recipient")
+    @field_validator("recipient")
     @classmethod
     def validate_mailbox(cls, value: str) -> str:
         return mailbox(value)
+
+    @field_validator("signature_email")
+    @classmethod
+    def validate_signature(cls, value: str) -> str:
+        return mailbox(value) if value.strip() else ""
 
     @field_validator("text")
     @classmethod
@@ -55,10 +58,11 @@ class ReviewInput(BaseModel):
     draft: str = Field(default="", max_length=3000)
 
 
-def workflow(translator: Translator, delivery: Delivery, saver: SqliteSaver):
+def workflow(translator: Translator, saver: SqliteSaver):
     def translate(state: Report):
         subject, draft = daily_email(
-            translator.translate(state["original"]), translator.settings, reply_to=state.get("reply_to", ""),
+            translator.translate(state["original"]), translator.settings,
+            signature_email=state.get("signature_email", ""),
         )
         return {"draft": draft, "subject": subject, "status": "awaiting_review"}
 
@@ -68,18 +72,15 @@ def workflow(translator: Translator, delivery: Delivery, saver: SqliteSaver):
             return {"status": "discarded"}
         return {"draft": decision["draft"], "status": "approved"}
 
-    def deliver(state: Report):
-        receipt = delivery.deliver(
-            state["id"], state["recipient"], state["draft"], state["transport"],
-            subject=state.get("subject", "Work update"), reply_to=state.get("reply_to", ""),
-        )
-        return {"status": receipt["status"], "receipt": receipt}
+    def prepare_mail(state: Report):
+        return {"status": "ready_to_open"}
 
     return (
         StateGraph(Report)
         .add_node("translate", translate)
         .add_node("review", review)
-        .add_node("deliver", deliver)
+        # Preserve the node name used by any approvals already saved in SQLite.
+        .add_node("deliver", prepare_mail)
         .add_edge(START, "translate")
         .add_edge("translate", "review")
         .add_conditional_edges("review", lambda state: state["status"], {"approved": "deliver", "discarded": END})
@@ -97,13 +98,12 @@ def create_app(settings: Settings | None = None):
     async def lifespan(app: FastAPI):
         config = settings or Settings.from_env()
         config.state_dir.mkdir(parents=True, exist_ok=True)
-        translator, delivery = Translator(config), Delivery(config)
+        translator = Translator(config)
         connection = sqlite3.connect(config.state_dir / "workflow.sqlite3", check_same_thread=False)
         try:
             app.state.settings = config
             app.state.translator = translator
-            app.state.delivery = delivery
-            app.state.graph = workflow(translator, delivery, SqliteSaver(connection))
+            app.state.graph = workflow(translator, SqliteSaver(connection))
             app.state.approval_lock = Lock()
             app.state.access_token = (
                 b64encode(f"reports:{config.access_password}".encode()) if config.access_password else b""
@@ -149,7 +149,6 @@ def create_app(settings: Settings | None = None):
     def ui_settings(request: Request):
         settings = request.app.state.settings
         return {
-            "transport": settings.transport,
             "demo": settings.demo, "model_ready": request.app.state.translator.ready, "example": EXAMPLE,
         }
 
@@ -162,12 +161,11 @@ def create_app(settings: Settings | None = None):
 
     @app.post("/api/drafts", status_code=201)
     def new_draft(payload: DraftInput, request: Request):
-        config = request.app.state.settings
         draft_id = uuid4()
         try:
             request.app.state.graph.invoke(
-                {"id": str(draft_id), "original": payload.text, "reply_to": payload.reply_to,
-                 "recipient": payload.recipient, "transport": config.transport},
+                {"id": str(draft_id), "original": payload.text, "signature_email": payload.signature_email,
+                 "recipient": payload.recipient},
                 config=config_for(draft_id),
             )
         except TranslationError as error:
@@ -188,21 +186,13 @@ def create_app(settings: Settings | None = None):
             snapshot = get_draft(request, draft_id)
             status = snapshot.values.get("status")
             if status == "awaiting_review":
-                draft = payload.draft.strip()
-                if payload.action == "approve" and not draft:
+                draft = payload.draft
+                if payload.action == "approve" and not draft.strip():
                     raise HTTPException(status_code=422, detail="Enter an English draft before confirming.")
                 graph.invoke(Command(resume={"action": payload.action, "draft": draft}), config=config)
             elif status == "approved" and snapshot.next and payload.action == "approve":
                 graph.invoke(None, config=config)
             return get_draft(request, draft_id).values
-
-    @app.get("/api/drafts/{draft_id}/preview")
-    def download_preview(draft_id: UUID, request: Request):
-        snapshot = get_draft(request, draft_id)
-        path = request.app.state.delivery.preview_path(str(draft_id))
-        if snapshot.values.get("status") != "saved_preview" or not path.is_file():
-            raise HTTPException(status_code=404, detail="Email preview unavailable.")
-        return FileResponse(path, filename="work-update.eml", media_type="message/rfc822")
 
     return app
 

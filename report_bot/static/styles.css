@@ -48,18 +48,6 @@ button:disabled { opacity: .54; }
   letter-spacing: -.08em;
 }
 .brand-icon span { color: #c7ceff; }
-.environment {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 12px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  font-size: .78rem;
-  font-weight: 680;
-  color: var(--muted);
-}
-.environment-dot { width: 7px; height: 7px; border-radius: 50%; background: #6975c2; }
 .workspace { max-width: 1140px; margin: auto; padding: 58px 28px 72px; }
 .page-heading { margin-bottom: 29px; }
 h1, h2, p { margin: 0; }
@@ -129,6 +117,7 @@ textarea[readonly] { background: #f3f5fa; }
   font-weight: 680;
 }
 .primary:hover:not(:disabled) { background: var(--accent-hover); }
+a.primary { text-decoration: none; }
 .context-panel { padding: 22px; }
 .context-panel h2 { font-size: 1rem; }
 .steps { list-style: none; margin: 19px 0 0; padding: 0; }
@@ -166,7 +155,6 @@ textarea[readonly] { background: #f3f5fa; }
 .email-meta strong { overflow-wrap: anywhere; }
 #review-form { margin-top: 13px; }
 .receipt { margin-top: 18px; padding: 12px 14px; border-radius: 11px; background: var(--success-soft); color: var(--success); }
-.receipt.warning { color: var(--danger); background: #fff2f4; }
 .receipt p { margin-top: 4px; font-size: .86rem; }
 .receipt-actions { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin-top: 5px; font-size: .86rem; }
 .receipt-actions button { margin-left: -8px; }

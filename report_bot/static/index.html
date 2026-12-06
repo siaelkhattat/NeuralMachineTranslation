@@ -15,7 +15,6 @@
         <span class="brand-icon" aria-hidden="true">D<span>r</span></span>
         <span>Darija Reports</span>
       </a>
-      <span class="environment"><span class="environment-dot" aria-hidden="true"></span><span id="mode">Connecting</span></span>
     </div>
   </header>
 
@@ -41,10 +40,10 @@
                       placeholder="kteb chno drti lyoum…"></textarea>
             <div class="email-fields">
               <div>
-                <label for="reply-to">Your email address</label>
-                <input id="reply-to" name="reply_to" type="email" maxlength="254" autocomplete="email"
-                       placeholder="you@example.com" aria-describedby="reply-hint" required>
-                <small id="reply-hint">Replies will go to this address.</small>
+                <label for="signature-email">Your email address (optional)</label>
+                <input id="signature-email" name="signature_email" type="email" maxlength="254" autocomplete="email"
+                       placeholder="you@example.com" aria-describedby="signature-hint">
+                <small id="signature-hint">Included in the default signature.</small>
               </div>
               <div>
                 <label for="recipient">Recipient email address</label>
@@ -73,14 +72,13 @@
             </div>
           </div>
           <div class="email-meta"><span>To</span> <strong id="draft-recipient"></strong></div>
-          <div id="draft-reply-row" class="email-meta"><span>Reply to</span> <strong id="draft-reply-to"></strong></div>
           <div class="email-meta"><span>Subject</span> <strong id="draft-subject"></strong></div>
           <form id="review-form">
             <label class="visually-hidden" for="draft">English email draft</label>
             <textarea id="draft" name="draft" maxlength="3000" rows="10" required></textarea>
             <div id="review-actions" class="form-foot">
               <button id="discard" class="text-button quiet" type="button">Discard</button>
-              <button id="approve" class="primary" type="submit">Confirm &amp; send <span aria-hidden="true">→</span></button>
+              <button id="approve" class="primary" type="submit">Confirm draft <span aria-hidden="true">→</span></button>
             </div>
           </form>
           <div id="receipt" class="receipt" hidden>
@@ -88,7 +86,7 @@
             <p id="receipt-detail"></p>
             <div class="receipt-actions">
               <button id="new-update" type="button" class="text-button">New update</button>
-              <a id="download" href="#" hidden>Download email preview</a>
+              <a id="open-mail" class="primary" hidden>Open mail <span aria-hidden="true">↗</span></a>
             </div>
           </div>
         </section>
@@ -108,7 +106,7 @@
           </li>
           <li data-step="2">
             <span class="step-marker" aria-hidden="true"></span>
-            <div><strong>Confirm</strong><span id="confirm-step">Approve email delivery</span></div>
+            <div><strong>Open mail</strong><span>Send from your mail app</span></div>
           </li>
         </ol>
       </aside>
